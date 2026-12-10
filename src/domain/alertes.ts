@@ -307,11 +307,7 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
 
   const plagePoids = config.patient.poidsValideKg.valeur;
   if (estPositif(p.poidsKg)) {
-    if (plagePoids === null) {
-      ajouter('PLAGE_POIDS_NON_CONFIGUREE', 'info', 'Plage de poids non configurée',
-        'Le contrôle « poids hors plage » est inactif tant que le service ne l’a pas renseigné.',
-        'patient.poidsValideKg vide', '§10.3, à valider');
-    } else if (position(p.poidsKg, plagePoids) !== 'dans') {
+    if (plagePoids !== null && position(p.poidsKg, plagePoids) !== 'dans') {
       ajouter('POIDS_HORS_PLAGE', 'attention', 'Poids hors plage', 'Vérifier le poids saisi.',
         `${fr(p.poidsKg, D.poidsKg)} kg hors de ${plagePoids.min} – ${plagePoids.max} kg`, '§10.3');
     }
@@ -717,6 +713,13 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
       avisApresCoup('ECART_SANS_PROPOSITION', 'Dose injectée sans proposition', message, `${fr(volumeInjecte, D.volumeMl)} mL injectés`, '§10.4');
     }
   }
+
+  // Alertes non affichées :
+  // - capacité du cathéter non renseignée ;
+  // - créatinine non disponible, quand elle est estimée à partir de la clairance saisie.
+  const creatinineDeduite = d.creatinine.valeur === null && creatinineEstimee !== null;
+  const masquees = alertes.filter((x) => x.code === 'CAPACITE_CATHETER_INCONNUE' || (creatinineDeduite && x.code === 'FONCTION_RENALE_NON_EVALUEE'));
+  for (const x of masquees) alertes.splice(alertes.indexOf(x), 1);
 
   alertes.sort((x, y) => ORDRE.indexOf(x.gravite) - ORDRE.indexOf(y.gravite));
   // Avec une clairance saisie, l'absence de dosage de créatinine ne change pas à elle seule le résultat.
