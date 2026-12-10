@@ -82,6 +82,8 @@ export interface DossierExamen {
   /** Dernière injection de contraste iodé (AAAA-MM-JJ si l'heure est inconnue, sinon date-heure ISO). */
   dernierContraste: string | null;
   contrasteRecent?: OuiNon;
+  /** Produit auquel une allergie est confirmée par bilan allergologique (cas de test 8). */
+  reactionConfirmeeProduitId?: string | null;
   produitId: string;
   produitAutre?: Produit | null;
   calibre: string | null;
@@ -155,6 +157,9 @@ export const CODES_ALERTE = [
   'ECART_CHOIX',
   'ECART_SANS_PROPOSITION',
   'ECART_INJECTION',
+  'CONTRE_INDICATION_PRODUIT',
+  'CLAIRANCE_BASSE',
+  'DIALYSE_PAS_DE_CONTRE_INDICATION',
 ] as const;
 export type CodeAlerte = (typeof CODES_ALERTE)[number];
 
@@ -172,7 +177,18 @@ export interface Alerte {
   clotureSansAvisInterdite: boolean;
 }
 
+export type Verdict = 'possible' | 'precaution' | 'contre_indiquee';
+
+/** Alertes qui font passer le résultat à « injection possible avec précaution ». */
+const CODES_PRECAUTION: CodeAlerte[] = [
+  'REACTION_ANTERIEURE', 'ALLERGIE_NON_RENSEIGNEE', 'GROSSESSE_POSSIBLE', 'GROSSESSE_NON_RENSEIGNEE', 'THYROIDE', 'BETABLOQUANT',
+  'RISQUE_RENAL', 'CLAIRANCE_BASSE', 'CLAIRANCE_METFORMINE_PRECAUTION', 'METFORMINE_ARRET', 'HYDRATATION_A_ADAPTER',
+  'FONCTION_RENALE_NON_EVALUEE', 'CREATININE_INVRAISEMBLABLE', 'DELAI_INSUFFISANT', 'DELAI_A_VERIFIER',
+];
+
 export interface Analyse {
+  /** Résultat global sur l'injection. */
+  verdict: Verdict;
   dfg: ResultatDfg;
   /** Estimation indicative dérivée de Cockcroft-Gault, distincte du DFGe sur dosage. */
   dfgIndirect?: ResultatDfg | null;
@@ -223,7 +239,7 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
   const avisRequis = (code: CodeAlerte, titre: string, message: string, regle: string, source: string, clotureInterdite = false) =>
     alertes.push({
       code,
-      gravite: urgence || (d.parcoursActualise && (code === 'RISQUE_RENAL' || code === 'THYROIDE')) ? 'attention' : 'bloquant',
+      gravite: urgence || (d.parcoursActualise && (code === 'RISQUE_RENAL' || code === 'CLAIRANCE_BASSE' || code === 'THYROIDE')) ? 'attention' : 'bloquant',
       titre,
       message: urgence ? `${message} Urgence : ne pas retarder l'examen, avis du radiologue à enregistrer après coup.` : message,
       regle,
@@ -344,7 +360,15 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
   }
 
   // ---------- Hypersensibilité (§8, §10.3) ----------
-  if (a.reactionContraste === true) {
+  if (d.reactionConfirmeeProduitId && d.reactionConfirmeeProduitId === d.produitId) {
+    // Bloquant même en urgence ; une prémédication ne lève pas la contre-indication (cas 8 et 8b).
+    alertes.push({
+      code: 'CONTRE_INDICATION_PRODUIT', gravite: 'bloquant', titre: 'Injection contre-indiquée avec ce produit',
+      message: "Allergie confirmée à ce produit : ne pas l'injecter. La prémédication n'empêche pas les réactions graves. Avis du radiologue : autre produit ou autre examen.",
+      regle: 'Allergie confirmée au produit choisi', source: 'Cas de test 8 et 8b (CONTRAST QUEST)',
+      radiologue: 'avant_injection', clotureSansAvisInterdite: false,
+    });
+  } else if (a.reactionContraste === true) {
     avisRequis('REACTION_ANTERIEURE', 'Réaction antérieure à un contraste',
       'Avis médical, produit différent, prémédication selon protocole ; matériel de réanimation prêt.',
       'Réaction antérieure : risque environ 5 fois plus élevé', '§8, §10.3');
@@ -360,13 +384,13 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
   ].filter(Boolean);
   if (autres.length > 0) {
     ajouter('HYPERSENSIBILITE_AUTRE', 'info', "Facteur de risque d'hypersensibilité",
-      'Matériel de réanimation prêt ; prémédication si indiquée.', `Facteur(s) : ${autres.join(', ')}`, '§8');
+      "Matériel de réanimation prêt ; prémédication si indiquée. Une allergie aux fruits de mer n'est pas une contre-indication.", `Facteur(s) : ${autres.join(', ')}`, '§8');
   }
 
   // ---------- Grossesse (§8, §10.3, Q24) et thyroïde ----------
   if (a.grossessePossible === true) {
     avisRequis('GROSSESSE_POSSIBLE', 'Grossesse possible',
-      'Validation automatique impossible : avis du radiologue.' + (!d.protocole || d.protocole.id === 'perfusion' ? ' Perfusion cérébrale : fœtus hors du faisceau, dose très faible ; décision médicale.' : ''),
+      'Validation automatique impossible : avis du radiologue. Si injection après 12 SA, prévenir l’équipe pédiatrique (thyroïde du nouveau-né).' + (!d.protocole || d.protocole.id === 'perfusion' ? ' Perfusion cérébrale : fœtus hors du faisceau, dose très faible ; décision médicale.' : ''),
       'Grossesse possible', '§8, §10.3', true);
   } else if (a.grossessePossible === null && p.sexe !== 'M') {
     if (d.antecedentsInconnus?.includes('grossessePossible')) ajouter('GROSSESSE_NON_RENSEIGNEE', 'attention', 'Grossesse inconnue', 'Réponse inconnue confirmée : tenir compte de cette incertitude.', 'Réponse inconnue', 'Spécification finale R13');
@@ -406,8 +430,13 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
   const nonConfirmee = dfg.calcule && dfg.vraisemblance === 'invraisemblable' && !d.creatinine.confirmeeMalgreInvraisemblance;
   const dfgFiable = dfg.calcule && !nonConfirmee;
   const dfgAffiche = dfg.calcule && dfgFiable ? dfg.valeurAffichee : null;
-  const patientARisqueRenal = dfgAffiche !== null && sousLeSeuil(dfgAffiche, seuilRisque, config);
-  const dfgTresBas = dfgAffiche !== null && sousLeSeuil(dfgAffiche, config.renal.seuilAdapterHydratation.valeur!, config);
+  const dialyse = a.dialyse === true;
+  const clairanceSaisie = d.creatinine.clairanceCockcroft;
+  const clairanceConnue = clairanceSaisie != null && estPositif(clairanceSaisie) ? clairanceSaisie : null;
+  const clairanceBasse = !dialyse && clairanceConnue !== null && clairanceConnue < casProfesseur.seuilClairanceMlMin;
+  // Hémodialyse : pas de contre-indication ni d'hydratation systématique (cas 5).
+  const patientARisqueRenal = !dialyse && dfgAffiche !== null && sousLeSeuil(dfgAffiche, seuilRisque, config);
+  const dfgTresBas = !dialyse && dfgAffiche !== null && sousLeSeuil(dfgAffiche, config.renal.seuilAdapterHydratation.valeur!, config);
   const facteursRenaux = [
     a.pathologieRenaleHtaDiabete === true && 'pathologie rénale, HTA ou diabète',
     a.insuffisanceRenaleAigue === true && 'insuffisance rénale aiguë',
@@ -415,6 +444,16 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
   ].filter(Boolean) as string[];
   const facteursInconnus = [a.pathologieRenaleHtaDiabete, a.insuffisanceRenaleAigue, a.dialyse].some((x) => x === null);
   let hydra: Hydratation | null = null;
+
+  if (dialyse) {
+    ajouter('DIALYSE_PAS_DE_CONTRE_INDICATION', 'info', 'Hémodialyse : pas de contre-indication',
+      'Pas de séance supplémentaire à prévoir. Ne pas hyperhydrater.', 'Patient dialysé', 'Cas de test 5 (CONTRAST QUEST)');
+  }
+  if (clairanceBasse && !patientARisqueRenal) {
+    avisRequis('CLAIRANCE_BASSE', 'Clairance basse — injection avec précaution',
+      "Protocole d'hydratation IV (7 à 15 mL/kg au total, NaCl 0,9 % ou bicarbonate 1,4 %), à adapter en cas d'insuffisance cardiaque.",
+      `Clairance ${fr(clairanceConnue!, 1)} mL/min < ${casProfesseur.seuilClairanceMlMin}`, 'Cas de test 2, 4 et 6 (CONTRAST QUEST)');
+  }
 
   if (dfg.calcule) {
     if (dfg.horsAgeDeValidation) {
@@ -483,7 +522,7 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
       "Hydratation à adapter avec le médecin : risque de surcharge. Ne pas appliquer la plage standard sans avis.", motifs.join(' ; '), '§8.1, §10.3');
   }
 
-  if (!dfgFiable) {
+  if (!dfgFiable && !dialyse) {
     // eDFG non calculable ou non utilisable : on ne devine rien.
     const raison = dfg.calcule ? 'creatinine_non_confirmee' : dfg.raison;
     if (raison === 'sexe_absent' && !urgence) {
@@ -525,7 +564,7 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
   }
 
   // ---------- Metformine (§8.2) ----------
-  if (a.metformine === true) {
+  if (a.metformine === true && !dialyse) {
     const duree = config.metformine.dureeArretHeures.valeur!;
     const clairance = d.creatinine.clairanceCockcroft;
     if (clairance != null && estPositif(clairance) && clairance < casProfesseur.seuilClairanceMlMin) {
@@ -545,10 +584,10 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
     if (motif) {
       ajouter('METFORMINE_ARRET', 'attention', `Metformine : arrêt ${duree} h recommandé`,
         `Arrêt de la metformine le jour de l'examen pendant ${duree} h (§8.2) ; décision médicale.`, motif, '§8.2, §10.3');
-    } else if (dfgAffiche !== null) {
+    } else if (dfgAffiche !== null && !clairanceBasse) {
       ajouter('METFORMINE_POURSUIVRE', 'info', 'Metformine : ne pas arrêter',
         "Pas d'arrêt avant le scanner injecté.", `eDFG ${frFixe(dfgAffiche, decimales)} ${audessus} ${seuilVeineux}`, '§8.2, §10.3');
-    } else {
+    } else if (clairanceConnue === null) {
       ajouter('METFORMINE_DFG_INCONNU', 'attention', 'Metformine : eDFG inconnu',
         "La règle d'arrêt dépend de l'eDFG : décision médicale après le résultat de la créatinine.",
         'eDFG non disponible', `§8.2 (${DEDUCTION})`);
@@ -572,7 +611,7 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
       const normal = config.delaiEntreInjections.normalHeures.valeur!;
       const risque = config.delaiEntreInjections.risqueRenalHeures.valeur!;
       const dfgSousSeuil = dfgAffiche !== null && sousLeSeuil(dfgAffiche, seuilVeineux, config);
-      const delaiRisque = a.dialyse === true || dfgSousSeuil;
+      const delaiRisque = a.dialyse === true || dfgSousSeuil || clairanceBasse;
       const texte = sansHeure
         ? `heure non saisie : au moins ${fr(heures, D.dureeS)} h (pire cas)`
         : `${fr(heures, D.dureeS)} h depuis la dernière injection`;
@@ -580,10 +619,10 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
         ajouter('DELAI_INSUFFISANT', 'attention', 'Délai insuffisant depuis la dernière injection',
           delaiRisque ? `Délai requis : ${risque} h (eDFG sous ${seuilVeineux} ou dialyse).` : `Délai requis : ${normal} h.`,
           `${texte} < ${delaiRisque ? risque : normal} h`, '§8.1, §10.3');
-      } else if (heures < risque && dfgAffiche === null && a.dialyse !== false) {
+      } else if (heures < risque && dfgAffiche === null && clairanceConnue === null && a.dialyse !== false) {
         ajouter('DELAI_A_VERIFIER', 'attention', 'Délai à vérifier',
           `Suffisant seulement si l'eDFG est au-dessus de ${seuilVeineux} et sans dialyse : ${risque} h sinon.`, texte, `§8.1, §10.3 (${DEDUCTION})`);
-      } else if (heures < risque && dfgAffiche === null) {
+      } else if (heures < risque && dfgAffiche === null && clairanceConnue === null) {
         ajouter('DELAI_A_VERIFIER', 'attention', 'Délai à vérifier',
           `Suffisant seulement si l'eDFG est au-dessus de ${seuilVeineux} : ${risque} h sinon (eDFG inconnu).`, texte, `§8.1, §10.3 (${DEDUCTION})`);
       }
@@ -680,7 +719,15 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
   }
 
   alertes.sort((x, y) => ORDRE.indexOf(x.gravite) - ORDRE.indexOf(y.gravite));
+  // Avec une clairance saisie, l'absence de dosage de créatinine ne change pas à elle seule le résultat.
+  const verdict: Verdict = alertes.some((x) => x.code === 'CONTRE_INDICATION_PRODUIT')
+    ? 'contre_indiquee'
+    : alertes.some((x) => CODES_PRECAUTION.includes(x.code) && !(x.code === 'FONCTION_RENALE_NON_EVALUEE' && clairanceConnue !== null))
+      ? 'precaution'
+      : 'possible';
+
   return {
+    verdict,
     dfg,
     dfgIndirect,
     dfgFiable,
@@ -688,7 +735,7 @@ export function analyser(d: DossierExamen, config: ConfigClinique): Analyse {
     injection,
     hydratation: hydra,
     patientARisqueRenal,
-    patientARisqueProvisoire: alertes.some((x) => ['REACTION_ANTERIEURE', 'RISQUE_RENAL', 'METFORMINE_ARRET', 'GROSSESSE_POSSIBLE', 'THYROIDE', 'HYDRATATION_A_ADAPTER', 'BETABLOQUANT'].includes(x.code)),
+    patientARisqueProvisoire: alertes.some((x) => ['REACTION_ANTERIEURE', 'RISQUE_RENAL', 'METFORMINE_ARRET', 'GROSSESSE_POSSIBLE', 'THYROIDE', 'HYDRATATION_A_ADAPTER', 'BETABLOQUANT', 'CLAIRANCE_BASSE', 'CONTRE_INDICATION_PRODUIT'].includes(x.code)),
     alertes,
     exigences: {
       validationManipulateurBloquee: alertes.some((x) => x.gravite === 'bloquant'),
