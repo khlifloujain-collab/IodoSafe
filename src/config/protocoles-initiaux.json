@@ -9,10 +9,9 @@
     { "id": "angio_mort", "nom": "Angio-scanner de mort encéphalique", "statut": "a_valider", "volumeMl": null, "volumeMlParKg": 2, "concentrationMinMgIMl": 350, "concentrationSupposee": true, "debitMlS": { "min": 3, "max": 3 }, "debitProposeMlS": 3 },
     { "id": "rachis_lomb", "nom": "Scanner du rachis lombaire", "statut": "a_valider", "volumeMl": { "min": 90, "max": 90 }, "volumeMlParKg": null, "concentrationMinMgIMl": 350, "debitMlS": { "min": 2, "max": 2 }, "debitProposeMlS": 2 },
     { "id": "rachis_cerv", "nom": "Scanner du rachis cervical", "statut": "a_valider", "volumeMl": { "min": 90, "max": 90 }, "volumeMlParKg": null, "concentrationMinMgIMl": 350, "debitMlS": { "min": 2, "max": 2 }, "debitProposeMlS": 2 },
-    { "id": "abdo_pelvien", "nom": "Scanner abdomino-pelvien", "statut": "a_valider", "volumeMl": null, "volumeMlParKg": 1.5, "concentrationMinMgIMl": 300, "debitMlS": { "min": 3, "max": 5 }, "debitProposeMlS": null },
-    { "id": "tap", "nom": "Scanner thoraco-abdomino-pelvien", "statut": "a_valider", "volumeMl": { "min": 100, "max": 140 }, "volumeMlParKg": 1.5, "concentrationMinMgIMl": 300, "debitMlS": { "min": 3, "max": 4 }, "debitProposeMlS": null },
-    { "id": "cervical", "nom": "Scanner cervical (parties molles)", "statut": "a_valider", "volumeMl": null, "volumeMlParKg": 1, "concentrationMinMgIMl": 300, "debitMlS": { "min": 2, "max": 3 }, "debitProposeMlS": null },
-    { "id": "thoracique", "nom": "Scanner thoracique", "statut": "a_valider", "volumeMl": null, "volumeMlParKg": 1.5, "concentrationMinMgIMl": 300, "debitMlS": { "min": 2, "max": 3 }, "debitProposeMlS": null },
-    { "id": "angio_thor", "nom": "Angio-scanner thoracique", "statut": "a_valider", "volumeMl": null, "volumeMlParKg": null, "concentrationMinMgIMl": 300, "debitMlS": { "min": 4, "max": 5 }, "debitProposeMlS": null }
+    { "id": "abdo_pelvien", "nom": "Scanner abdomino-pelvien", "statut": "a_valider", "volumeMl": null, "volumeMlParKg": 1.5, "concentrationMinMgIMl": 300, "debitMlS": { "min": 3, "max": 5 }, "debitProposeMlS": 3 },
+    { "id": "tap", "nom": "Scanner thoraco-abdomino-pelvien", "statut": "a_valider", "volumeMl": { "min": 100, "max": 140 }, "volumeMlParKg": null, "concentrationMinMgIMl": 300, "debitMlS": { "min": 3, "max": 4 }, "debitProposeMlS": 3 },
+    { "id": "cervical", "nom": "Scanner cervical (parties molles)", "statut": "a_valider", "volumeMl": null, "volumeMlParKg": 1, "concentrationMinMgIMl": 300, "debitMlS": { "min": 2, "max": 3 }, "debitProposeMlS": 2 },
+    { "id": "thoracique", "nom": "Scanner thoracique", "statut": "a_valider", "volumeMl": null, "volumeMlParKg": 1.5, "concentrationMinMgIMl": 300, "debitMlS": { "min": 2, "max": 3 }, "debitProposeMlS": 2 }
   ]
 }
